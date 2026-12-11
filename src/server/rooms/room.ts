@@ -14,7 +14,8 @@ import type { LiveMatch } from '../match/live';
 import type { StoredReport } from '@/shared/live';
 import { generatePool } from '@/data/players';
 import { createRng, randomSeed } from '@/engine/rng';
-import type { Player } from '@/shared/football';
+import type { FormationName, Player } from '@/shared/football';
+import { DEFAULT_AUCTION_FORMATION } from '@/shared/squad-rules';
 import { defaultSetup, type TeamSetup } from '@/shared/team';
 import { validateSetup } from '../team/setup';
 import {
@@ -23,6 +24,7 @@ import {
   nextMinimumBid,
   passLot,
   placeBid,
+  setAuctionFormation,
   tickAuction,
   type AuctionContext,
   type AuctionState,
@@ -311,6 +313,7 @@ export class Room {
       squadSize: this.settings.squadSize,
       auctionMs: this.settings.auctionSeconds * 1000,
       minIncrement: this.settings.minIncrement,
+      formations: this.auction ? (this.auction.formations ??= {}) : {},
       commit: () => {
         for (const m of this.members) {
           m.budget = budgets[m.id];
@@ -332,6 +335,13 @@ export class Room {
     placeBid(this.auction, ctx, memberId, lotNo, amount, now);
   }
 
+  /** Açık artırmada hedef dizilişi seçer: sağdaki ilk 11 paneli ve eksik mevki kuralları buna göre çalışır */
+  setAuctionFormation(memberId: string, formation: FormationName) {
+    if (this.phase !== 'AUCTION' || !this.auction) throw new GameError('Açık artırma aktif değil');
+    this.getMember(memberId);
+    setAuctionFormation(this.auction, this.auctionContext(), memberId, formation);
+  }
+
   pass(memberId: string, lotNo: number) {
     if (this.phase !== 'AUCTION' || !this.auction) throw new GameError('Açık artırma aktif değil');
     passLot(this.auction, memberId, lotNo);
@@ -349,7 +359,7 @@ export class Room {
 
   private finishAuction() {
     for (const m of this.members) {
-      this.setups[m.id] = defaultSetup(this.squadPlayers(m.id));
+      this.setups[m.id] = defaultSetup(this.squadPlayers(m.id), this.auction?.formations?.[m.id] ?? DEFAULT_AUCTION_FORMATION);
     }
     this.fixtures = generateFixtures(
       this.members.map((m) => m.id),
@@ -616,6 +626,7 @@ export class Room {
       remaining: a.queue.length,
       total: this.players.length,
       finished: a.finished,
+      formations: Object.fromEntries(this.members.map((m) => [m.id, a.formations?.[m.id] ?? DEFAULT_AUCTION_FORMATION])),
       nextMinimum: ctx && a.lot ? nextMinimumBid(a, ctx) : 0,
       maxBids: ctx && a.lot ? Object.fromEntries(this.members.map((m) => [m.id, maxBid(ctx, m.id, a.lot!.playerId)])) : {},
     };

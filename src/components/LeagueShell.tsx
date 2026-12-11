@@ -105,7 +105,7 @@ export function LeagueShell({
 function defaultTab(tab: Tab, room: RoomView, meId: string, players: Map<string, Player>) {
   if (tab === 'kadro') return <SquadScreen room={room} meId={meId} players={players} />;
   if (tab === 'istatistik') return <StatsScreen room={room} meId={meId} />;
-  if (tab === 'mac') return <MatchCenter room={room} meId={meId} />;
+  if (tab === 'mac') return <MatchCenter room={room} meId={meId} players={players} />;
   if (tab === 'fikstur') return <FixturesScreen room={room} meId={meId} />;
   if (tab === 'tablo') return <TableScreen room={room} meId={meId} />;
   if (tab === 'transfer') return <TransferScreen room={room} meId={meId} players={players} />;

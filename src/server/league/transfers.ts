@@ -41,7 +41,8 @@ export function validateOffer(ctx: TransferContext, o: Draft) {
     [newTo, 'Karşı takımın'],
   ] as const) {
     if (ids.length > ctx.squadSize) throw new GameError(`${who} kadron ${ctx.squadSize} oyuncu sınırını aşar`);
-    if (ids.length < MIN_SQUAD) throw new GameError(`${who} kadrosu ${MIN_SQUAD} oyuncunun altına düşer`);
+    const min = Math.min(MIN_SQUAD, ctx.squadSize);
+    if (ids.length < min) throw new GameError(`${who} kadrosu ${min} oyuncunun altına düşer`);
     if (gkCount(ctx, ids) < 1) throw new GameError(`${who} kadrosunda kaleci kalmaz`);
   }
 }

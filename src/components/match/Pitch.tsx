@@ -3,7 +3,7 @@
 // Sahip olduğun takımın oyuncularını sürükleyerek konumlarını değiştirirsin; değişiklik anında sunucuya gider.
 import { useMemo, useRef, useState } from 'react';
 import type { LiveMatchView, LivePlayer, MatchPrivate } from '@/shared/live';
-import { POSITION_TR } from '@/shared/football';
+import { teamColor } from './match-text';
 
 const W = 105;
 const H = 68;
@@ -19,9 +19,13 @@ export interface PitchProps {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   onMove: (playerId: string, dx: number, dy: number) => void;
+  /** Oyuncu isimleri gösterilsin mi */
+  showNames?: boolean;
+  /** Sahanın ortasında kısa süre gösterilen büyük olay yazısı */
+  flash?: { key: string; title: string; sub: string; color: string } | null;
 }
 
-export function Pitch({ view, priv, mySide, selectedId, onSelect, onMove }: PitchProps) {
+export function Pitch({ view, priv, mySide, selectedId, onSelect, onMove, showNames = true, flash }: PitchProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<{ id: string; x: number; y: number } | null>(null);
   const mirror = mySide === 1;
@@ -103,10 +107,9 @@ export function Pitch({ view, priv, mySide, selectedId, onSelect, onMove }: Pitc
         <path d={`M17 27.5 A9.15 9.15 0 0 1 17 40.5`} />
         <path d={`M${W - 17} 27.5 A9.15 9.15 0 0 0 ${W - 17} 40.5`} />
       </g>
-      {/* Hücum yönü */}
-      <g>
-        <line x1="40" y1="4" x2="65" y2="4" stroke="rgba(255,255,255,0.7)" strokeWidth="0.5" markerEnd="url(#arrow)" />
-        <text x="52.5" y="2.8" textAnchor="middle" fontSize="2.2" fill="rgba(255,255,255,0.8)">Hücum yönü</text>
+      {/* Hücum yönü: kendi takımın her zaman sağa hücum eder */}
+      <g opacity="0.55">
+        <line x1="46" y1="64.6" x2="59" y2="64.6" stroke="white" strokeWidth="0.45" markerEnd="url(#arrow)" />
       </g>
 
       {lines.map((l) => (
@@ -123,24 +126,28 @@ export function Pitch({ view, priv, mySide, selectedId, onSelect, onMove }: Pitc
         const mine = mySide !== null && p.team === me;
         const isDrag = drag?.id === p.id;
         const sel = selectedId === p.id;
-        const fill = p.team === 0 ? '#1d4ed8' : '#b91c1c';
-        const own = mySide !== null ? mine : p.team === 0;
+        const fill = teamColor(p.team, mySide);
+        const surname = p.shortName.split(' ').pop();
         return (
           <g
             key={p.id}
             style={{ transform: `translate(${X}px, ${Y}px)`, transition: isDrag ? 'none' : 'transform 650ms linear', cursor: mine ? 'grab' : 'pointer' }}
             onPointerDown={(e) => startDrag(e, p)}
           >
-            {sel && <circle r="3.6" fill="none" stroke="#f6c453" strokeWidth="0.4" />}
-            {p.marked && <circle r="3.2" fill="none" stroke="#f97316" strokeWidth="0.35" strokeDasharray="0.8 0.6" />}
-            <circle r="2.5" fill={fill} stroke={condColor(p.cond)} strokeWidth="0.65" opacity={isDrag ? 0.4 : 1} />
-            {own && <circle r="2.5" fill="none" stroke="rgba(246,196,83,0.9)" strokeWidth="0.15" />}
-            <text y="0.75" textAnchor="middle" fontSize="2.3" fontWeight="700" fill="white">{p.num}</text>
-            <text y="5.1" textAnchor="middle" fontSize="1.7" fill="white" stroke="rgba(0,0,0,0.65)" strokeWidth="0.35" paintOrder="stroke">
-              {p.shortName.split(' ').pop()} · {POSITION_TR[p.role]}
-            </text>
-            {p.yellow > 0 && <rect x="1.4" y="-3.6" width="1.1" height="1.6" fill="#facc15" />}
-            {p.hasBall && <circle r="3.1" fill="none" stroke="white" strokeWidth="0.3" />}
+            {p.hasBall && <circle r="4.4" fill="rgba(255,255,255,0.18)" stroke="white" strokeWidth="0.35" />}
+            {sel && <circle r="4" fill="none" stroke="#f6c453" strokeWidth="0.5" />}
+            {p.marked && <circle r="3.6" fill="none" stroke="#f97316" strokeWidth="0.35" strokeDasharray="0.8 0.6" />}
+            <circle r="2.8" fill={fill} stroke="white" strokeWidth="0.45" opacity={isDrag ? 0.4 : 1} />
+            {/* Kondisyon: oyuncunun altında küçük çubuk */}
+            <rect x="-2.2" y="3.1" width="4.4" height="0.55" rx="0.25" fill="rgba(0,0,0,0.45)" />
+            <rect x="-2.2" y="3.1" width={4.4 * Math.max(0, Math.min(1, p.cond))} height="0.55" rx="0.25" fill={condColor(p.cond)} />
+            <text y="0.95" textAnchor="middle" fontSize="2.7" fontWeight="800" fill="white">{p.num}</text>
+            {(showNames || p.hasBall || sel) && (
+              <text y="6" textAnchor="middle" fontSize={p.hasBall ? 2.3 : 1.9} fontWeight={p.hasBall ? 800 : 600} fill="white" stroke="rgba(0,0,0,0.75)" strokeWidth="0.45" paintOrder="stroke">
+                {surname}
+              </text>
+            )}
+            {p.yellow > 0 && <rect x="1.7" y="-4" width="1.3" height="1.8" rx="0.2" fill="#facc15" />}
           </g>
         );
       })}
@@ -152,8 +159,16 @@ export function Pitch({ view, priv, mySide, selectedId, onSelect, onMove }: Pitc
       )}
 
       <g style={{ transform: `translate(${ball.X}px, ${ball.Y}px)`, transition: 'transform 500ms linear' }} pointerEvents="none">
-        <circle r="1.15" fill="white" stroke="#111" strokeWidth="0.25" />
+        <circle r="1.3" fill="white" stroke="#111" strokeWidth="0.3" />
       </g>
+
+      {flash && (
+        <g key={flash.key} pointerEvents="none" className="animate-[fadeout_3.2s_ease-out_forwards]">
+          <rect x={W / 2 - 30} y={H / 2 - 9} width="60" height="18" rx="3" fill="rgba(5,7,15,0.82)" stroke={flash.color} strokeWidth="0.6" />
+          <text x={W / 2} y={H / 2 - 0.5} textAnchor="middle" fontSize="6.5" fontWeight="900" fill="white" style={{ fontFamily: 'var(--font-display)' }}>{flash.title}</text>
+          <text x={W / 2} y={H / 2 + 5.5} textAnchor="middle" fontSize="2.8" fill="rgba(255,255,255,0.85)">{flash.sub}</text>
+        </g>
+      )}
     </svg>
   );
 }

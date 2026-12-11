@@ -51,6 +51,7 @@ export const bidSchema = z.object({
   amount: z.number().int().positive().max(5_000_000_000),
 });
 export const passSchema = z.object({ lotNo: z.number().int().positive() });
+export const auctionFormationSchema = z.object({ formation: z.enum(['4-3-3', '4-2-3-1', '4-4-2', '3-5-2', '5-3-2', '3-4-3', '4-1-4-1']) });
 
 const lvl = z.number().int().min(-2).max(2);
 export const tacticsSchema = z

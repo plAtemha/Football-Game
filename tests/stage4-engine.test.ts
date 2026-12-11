@@ -543,3 +543,21 @@ describe('Rastgele sayı üreteci', () => {
     expect(mean(xs)).toBeLessThan(0.53);
   });
 });
+
+describe('Yedeksiz (11 kişilik) kadrolar', () => {
+  it('yedek olmadan maç sorunsuz biter, kararlar olmayan yedeği önermez', () => {
+    const [a, b] = balancedSquads(4242);
+    for (let i = 0; i < 20; i++) {
+      const pick = (squad: typeof a) => {
+        const s = defaultSetup(squad);
+        return squad.filter((p) => s.lineup.includes(p.id));
+      };
+      const sa = pick(a);
+      const sb = pick(b);
+      const m = createMatch(900 + i, buildTeam('A', 'A', defaultSetup(sa), sa), buildTeam('B', 'B', defaultSetup(sb), sb));
+      simulateToEnd(m);
+      expect(m.finished).toBe(true);
+      expect(m.events.filter((e) => e.type === 'SUB')).toHaveLength(0);
+    }
+  });
+});
