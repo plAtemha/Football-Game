@@ -1,0 +1,56 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-night-950: #05070f;
+  --color-night-900: #0a0f1f;
+  --color-night-800: #111a33;
+  --color-night-700: #1a2547;
+  --color-night-600: #26345f;
+  --color-pitch-500: #2f9e5a;
+  --color-pitch-600: #23804a;
+  --color-pitch-700: #1b663b;
+  --color-gold-400: #f6c453;
+  --color-gold-500: #eab308;
+  --color-flame-500: #f97316;
+  --font-display: 'Barlow Condensed', 'Arial Narrow', system-ui, sans-serif;
+}
+
+html,
+body {
+  background: radial-gradient(1200px 600px at 50% -10%, #16224a 0%, var(--color-night-950) 60%);
+  color: #e6ebf5;
+  min-height: 100%;
+}
+
+body {
+  -webkit-tap-highlight-color: transparent;
+}
+
+@utility card {
+  @apply rounded-2xl border border-white/10 bg-night-800/70 shadow-xl shadow-black/30 backdrop-blur;
+}
+
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 font-semibold transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40;
+}
+
+@utility btn-gold {
+  @apply btn bg-gradient-to-r from-gold-400 to-flame-500 text-night-950 hover:brightness-110;
+}
+
+@utility btn-ghost {
+  @apply btn border border-white/15 bg-white/5 text-white hover:bg-white/10;
+}
+
+@utility input {
+  @apply w-full rounded-xl border border-white/15 bg-night-900 px-4 py-3 text-white outline-none placeholder:text-white/30 focus:border-gold-400;
+}
+
+@utility label {
+  @apply mb-1 block text-xs font-semibold uppercase tracking-wider text-white/50;
+}
+
+@utility title {
+  font-family: var(--font-display);
+  @apply font-bold uppercase tracking-wide;
+}

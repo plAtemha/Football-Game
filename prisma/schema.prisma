@@ -1,0 +1,106 @@
+// Veritabanı şeması. Odanın canlı durumu Room.state içinde anlık görüntü olarak tutulur;
+// diğer tablolar kalıcı kayıtlar (üyeler, kadrolar, maçlar, transferler, sezon arşivi) içindir.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Room {
+  id           String          @id
+  code         String          @unique
+  phase        String
+  seasonNumber Int             @default(1)
+  settings     Json
+  state        Json
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  members      Member[]
+  squad        SquadPlayer[]
+  fixtures     Fixture[]
+  transfers    Transfer[]
+  archives     SeasonArchive[]
+}
+
+model Member {
+  id        String   @id
+  roomId    String
+  room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  name      String
+  teamName  String
+  tokenHash String
+  isHost    Boolean  @default(false)
+  isReady   Boolean  @default(false)
+  budget    Int
+  joinedAt  DateTime @default(now())
+
+  @@index([roomId])
+}
+
+model SquadPlayer {
+  roomId       String
+  room         Room   @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  seasonNumber Int
+  playerId     String
+  memberId     String
+  price        Int
+
+  @@id([roomId, seasonNumber, playerId])
+}
+
+model Fixture {
+  id           String       @id
+  roomId       String
+  room         Room         @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  seasonNumber Int
+  round        Int
+  homeId       String
+  awayId       String
+  status       String
+  homeGoals    Int?
+  awayGoals    Int?
+  seed         Int
+  report       MatchReport?
+
+  @@index([roomId, seasonNumber])
+}
+
+model MatchReport {
+  fixtureId    String  @id
+  fixture      Fixture @relation(fields: [fixtureId], references: [id], onDelete: Cascade)
+  events       Json
+  stats        Json
+  ratings      Json
+  motmPlayerId String?
+}
+
+model Transfer {
+  id                 String   @id
+  roomId             String
+  room               Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  seasonNumber       Int
+  fromId             String
+  toId               String
+  offeredPlayerIds   String[]
+  requestedPlayerIds String[]
+  money              Int
+  status             String
+  createdAt          DateTime @default(now())
+
+  @@index([roomId, seasonNumber])
+}
+
+model SeasonArchive {
+  roomId       String
+  room         Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  seasonNumber Int
+  table        Json
+  awards       Json
+  finishedAt   DateTime @default(now())
+
+  @@id([roomId, seasonNumber])
+}
