@@ -1,0 +1,12 @@
+# Render.com tek tık kurulum (Blueprint). DATABASE_URL kurulumda sorulur (Neon bağlantı adresi).
+services:
+  - type: web
+    name: futbol-menajer
+    runtime: docker
+    plan: free
+    healthCheckPath: /
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: TRUST_PROXY
+        value: "1"

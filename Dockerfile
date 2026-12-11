@@ -9,5 +9,6 @@ COPY . .
 RUN npx prisma generate && npm run build
 ENV NODE_ENV=production PORT=3000 TRUST_PROXY=1
 EXPOSE 3000
-# Tabloları oluşturur (varsa dokunmaz), sonra sunucuyu başlatır
-CMD ["sh", "-c", "npx prisma db push --skip-generate && npm start"]
+# DATABASE_URL varsa tabloları oluşturur (varsa dokunmaz), sonra sunucuyu başlatır.
+# Veritabanı yoksa oyun bellekte çalışır.
+CMD ["sh", "-c", "if [ -n \"$DATABASE_URL\" ]; then npx prisma db push --skip-generate; fi && npm start"]
