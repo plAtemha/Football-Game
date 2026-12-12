@@ -2,7 +2,7 @@
 // Her adımda: top hangi bölgede -> topu kim taşıyor -> hangi eylemi seçiyor (taktiğe ve konuma göre)
 // -> hangi rakip müdahale ediyor -> sonuç iki oyuncunun özelliklerinden olasılıkla çıkıyor.
 // Şut dört aşamada çözülür: pozisyon kalitesi, blok, isabet, kaleci.
-import { POSITION_GROUP } from '@/shared/football';
+import { POSITION_GROUP, positionFit } from '@/shared/football';
 import { say } from './commentary';
 import { evaluateDecisions, type DecisionOffer, type DecisionPatch } from './decisions';
 import {
@@ -151,7 +151,7 @@ function resolveShot(state: MatchState, rng: Rng, side: Side, shooter: EnginePla
     const p = sigmoid(logit(0.76) + (eff(shooter, 'shooting') - 70) / 25 - (eff(gk, 'goalkeeping') - 70) / 30);
     team.stats.xg += 0.76;
     if (rng.chance(p)) {
-      score(state, rng, side, shooter, null, 0.76);
+      score(state, rng, side, shooter, null, 0.76, 'pen');
       return 'goal';
     }
     shooter.stats.shotsOnTarget++;
@@ -200,7 +200,9 @@ function resolveShot(state: MatchState, rng: Rng, side: Side, shooter: EnginePla
   // 3. aşama: isabet
   const pOn = clamp(sigmoid((shootSkill - 62) / 20 - 0.4 - 0.3 * Math.min(P, 3) - 0.028 * (shotMeters(x, y) - 16)), 0.12, 0.85);
   if (!rng.chance(pOn)) {
-    push(state, { type: 'SHOT_OFF', side, playerId: shooter.id, text: say(rng, 'SHOT_OFF', shooter.name), x, y });
+    // İsabetsiz şutların küçük bir kısmı direğe/üst direğe çarpar
+    if (rng.chance(0.09)) push(state, { type: 'WOODWORK', side, playerId: shooter.id, text: say(rng, 'WOODWORK', shooter.name), x, y });
+    else push(state, { type: 'SHOT_OFF', side, playerId: shooter.id, text: say(rng, 'SHOT_OFF', shooter.name), x, y });
     addDelta(shooter, -0.1);
     if (rng.chance(0.2)) corner(state, rng, side);
     else turnoverTo(state, rng, other(side), gk, 4, 50);
@@ -213,7 +215,8 @@ function resolveShot(state: MatchState, rng: Rng, side: Side, shooter: EnginePla
   // 4. aşama: kaleci
   const pGoal = clamp(sigmoid(logit(clamp(xg0 * 2.35 + 0.05, 0.05, 0.9)) + (shootSkill - 65) / 22 - (eff(gk, 'goalkeeping') - 65) / 18), 0.03, 0.93);
   if (rng.chance(pGoal)) {
-    score(state, rng, side, shooter, state.ball.lastPasserId ?? null, xg0);
+    const kind: GoalKind = opts.setPiece === 'fk' ? 'fk' : opts.header ? 'header' : opts.throughBall ? 'through' : x < 72 ? 'long' : state.ball.transition > 0 ? 'counter' : 'normal';
+    score(state, rng, side, shooter, opts.setPiece === 'fk' ? null : (state.ball.lastPasserId ?? null), xg0, kind);
     return 'goal';
   }
   gk.stats.saves++;
@@ -230,7 +233,30 @@ function resolveShot(state: MatchState, rng: Rng, side: Side, shooter: EnginePla
 const shotMeters = (x: number, y: number) => Math.hypot((100 - x) * 1.05, Math.abs(50 - y) * 0.68);
 const shotDistanceLabel = (x: number) => (x < 72 ? 'uzak' : 'yakın');
 
-function score(state: MatchState, rng: Rng, side: Side, shooter: EnginePlayer, assisterId: string | null, xg: number) {
+export type GoalKind = 'pen' | 'fk' | 'header' | 'through' | 'long' | 'counter' | 'normal';
+
+const GOAL_KIND_TR: Record<GoalKind, string> = {
+  pen: 'Penaltı golü',
+  fk: 'Serbest vuruştan gol',
+  header: 'Kafa golü',
+  through: 'Ara pasıyla gelen gol',
+  long: 'Uzak mesafeden gol',
+  counter: 'Kontra atak golü',
+  normal: 'Ceza sahasından gol',
+};
+
+/** Skor durumuna göre golün anlamı: öne geçti, eşitledi, farkı açtı... */
+function goalContext(state: MatchState, side: Side): string {
+  const team = state.teams[side].name;
+  const us = state.score[side];
+  const them = state.score[other(side)];
+  if (us === them) return `${team} skoru eşitledi!`;
+  if (us === them + 1) return us === 1 && them === 0 ? `${team} öne geçti!` : `${team} yeniden öne geçti!`;
+  if (us > them) return `${team} farkı ${us - them}'ye çıkardı!`;
+  return `${team} farkı ${them - us}'e indirdi.`;
+}
+
+function score(state: MatchState, rng: Rng, side: Side, shooter: EnginePlayer, assisterId: string | null, xg: number, kind: GoalKind = 'normal') {
   const team = state.teams[side];
   const opp = state.teams[other(side)];
   state.score[side]++;
@@ -257,7 +283,7 @@ function score(state: MatchState, rng: Rng, side: Side, shooter: EnginePlayer, a
     xg,
     x: 100,
     y: 50,
-    text: `${say(rng, 'GOAL', shooter.name)}${assister ? ` Asist: ${assister.name}.` : ''} (${state.score[0]}-${state.score[1]})`,
+    text: `${say(rng, 'GOAL', shooter.name)} ${GOAL_KIND_TR[kind]}.${assister ? ` Asist: ${assister.name}.` : ''} ${goalContext(state, side)} (${state.score[0]}-${state.score[1]})`,
   });
   // Santradan rakip başlar
   const kicker = outfield(opp).find((p) => ['CM', 'AM', 'DM'].includes(p.role)) ?? outfield(opp)[0];
@@ -328,6 +354,27 @@ function resolveAerialDelivery(state: MatchState, rng: Rng, side: Side, crosser:
 
 // ---------------- Faul ve kartlar ----------------
 
+/** Faul başına sakatlık olasılığı (ortalama maçta ~0.3 sakatlık) */
+export const INJURY_ON_FOUL = 0.03;
+
+/**
+ * Oyuncu sakatlanır. Değişiklik hakkı ve uygun yedek varsa sağlık ekibinin isteğiyle otomatik değişiklik yapılır;
+ * yoksa oyuncu sahada kalır ama verimi çok düşer.
+ */
+export function injure(state: MatchState, side: Side, p: EnginePlayer) {
+  const team = state.teams[side];
+  p.injured = true;
+  const bench = team.players.filter((b) => !b.onPitch && !b.sentOff && b.enteredAt === null && (p.role === 'GK' ? b.position === 'GK' : b.position !== 'GK'));
+  const best = bench.sort((a, b) => positionFit(b.position, p.role) * b.attrs.stamina - positionFit(a.position, p.role) * a.attrs.stamina)[0];
+  if (team.subsLeft > 0 && best) {
+    push(state, { type: 'INJURY', side, playerId: p.id, text: `${p.name} sakatlandı ve devam edemiyor. Sağlık ekibi oyuncunun çıkmasını istedi.` });
+    makeSub(state, side, p.id, best.id);
+  } else {
+    p.condition = Math.min(p.condition, 0.3);
+    push(state, { type: 'INJURY', side, playerId: p.id, text: `${p.name} sakatlandı! Değişiklik yapılamadığı için sahada topallayarak devam ediyor.` });
+  }
+}
+
 function foul(state: MatchState, rng: Rng, fouledSide: Side, offender: EnginePlayer, victim: EnginePlayer, x: number, y: number) {
   const fTeam = state.teams[other(fouledSide)];
   const vTeam = state.teams[fouledSide];
@@ -336,6 +383,9 @@ function foul(state: MatchState, rng: Rng, fouledSide: Side, offender: EnginePla
   addDelta(offender, -0.05);
   push(state, { type: 'FOUL', side: other(fouledSide), playerId: offender.id, otherId: victim.id, text: say(rng, 'FOUL', offender.name, victim.name), x, y });
   const hard = fTeam.tactics.defensiveStyle === 'sert' ? 1 : 0;
+  // Sert fauller sakatlığa yol açabilir; yorgun oyuncu daha kolay sakatlanır
+  if (victim.role !== 'GK' && rng.chance(INJURY_ON_FOUL * (1 + 0.6 * hard) * (1.6 - 0.6 * victim.condition))) injure(state, fouledSide, victim);
+  if (!victim.onPitch) victim = outfield(vTeam).find((p) => p.id === vTeam.penaltyId) ?? outfield(vTeam)[0];
   const inBox = x >= 84 && y > 22 && y < 78;
   const pRed = 0.003 + 0.004 * hard + (inBox ? 0.004 : 0);
   const pYellow = 0.13 + 0.1 * hard + (inBox ? 0.1 : 0);

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { Room } from '@/server/rooms/room';
-import { ANTI_SNIPE_MS, INTERMISSION_MS } from '@/server/auction/auction';
+import { ANTI_SNIPE_MS, INTERMISSION_MS, createAuction, maxBid, setAuctionFormation, squadRuleBlock, type AuctionContext } from '@/server/auction/auction';
+import { totalMissing } from '@/shared/squad-rules';
 import { generatePool, MIN_PRICE } from '@/data/players';
-import { computeOverall, positionFit } from '@/shared/football';
+import { computeOverall, POSITION_GROUP, positionFit } from '@/shared/football';
 import { defaultSetup } from '@/shared/team';
 import { validateSetup } from '@/server/team/setup';
 
@@ -200,5 +201,76 @@ describe('Kadro kurma', () => {
     expect(() => validateSetup({ ...s, lineup: [...s.lineup.slice(0, 10), s.lineup[0]] }, squad)).toThrow(/iki kez/);
     expect(() => validateSetup({ ...s, captainId: s.bench[0] }, squad)).toThrow(/Kaptan/);
     expect(() => validateSetup({ ...s, lineup: [...s.lineup.slice(0, 10), 'baskasinin-oyuncusu'] }, squad)).toThrow(/Kadronda olmayan/);
+  });
+});
+
+describe('Kadro kuralları: ilk 11 ve mevkiler', () => {
+  it('varsayılan kadro 11 kişidir ve 11 kişilik oda ayarı kabul edilir', () => {
+    const room = new Room('ABC234');
+    room.addMember('Alp', 'Alp FK');
+    expect(room.settings.squadSize).toBe(11);
+  });
+
+  it('dolu bir mevki grubundan oyuncu alınamaz, eksik mevki varken kalan yerler ona ayrılır', () => {
+    const pool = generatePool(5, 2, 11, 'standart');
+    const players = new Map(pool.map((p) => [p.id, p]));
+    const byGroup = (g: string) => pool.filter((p) => POSITION_GROUP[p.position] === g);
+    // 4-3-3: 1 KL, 4 defans, 3 orta saha, 3 hücum. Elimizde 1 KL + 4 defans + 3 orta saha + 2 hücum var
+    const squad = [byGroup('GK')[0], ...byGroup('DEF').slice(0, 4), ...byGroup('MID').slice(0, 3), ...byGroup('FWD').slice(0, 2)].map((p) => p.id);
+    const ctx: AuctionContext = {
+      players,
+      memberIds: ['a'],
+      budgets: { a: 50_000_000 },
+      squads: { a: squad },
+      squadSize: 11,
+      auctionMs: 10_000,
+      minIncrement: 500_000,
+      formations: {},
+    };
+    const extraDef = byGroup('DEF')[5].id;
+    const fwd = byGroup('FWD')[5].id;
+    expect(maxBid(ctx, 'a', extraDef)).toBe(0);
+    expect(squadRuleBlock(ctx, 'a', extraDef)).toMatch(/1 hücum/);
+    expect(maxBid(ctx, 'a', fwd)).toBe(50_000_000);
+    // 16 kişilik kadroda fazladan defans alınabilir (yedek yeri var)
+    expect(maxBid({ ...ctx, squadSize: 16 }, 'a', extraDef)).toBeGreaterThan(0);
+  });
+
+  it('diziliş değişikliği yalnızca kadro yeni dizilişe sığıyorsa kabul edilir', () => {
+    const pool = generatePool(6, 2, 11, 'standart');
+    const players = new Map(pool.map((p) => [p.id, p]));
+    const defs = pool.filter((p) => POSITION_GROUP[p.position] === 'DEF').slice(0, 5).map((p) => p.id);
+    const state = createAuction([]);
+    const ctx: AuctionContext = { players, memberIds: ['a'], budgets: { a: 1e8 }, squads: { a: defs }, squadSize: 11, auctionMs: 1, minIncrement: 1, formations: {} };
+    // 5 defansla 4-3-3 (4 defans) artık mümkün değil ama 5-3-2 mümkün
+    expect(() => setAuctionFormation(state, ctx, 'a', '4-3-3')).toThrow(/geçemezsin/);
+    setAuctionFormation(state, ctx, 'a', '5-3-2');
+    expect(state.formations!.a).toBe('5-3-2');
+  });
+
+  it.each([2, 4, 8])('11 kişilik tam açık artırma (%i takım): her takımın dizilişindeki bütün mevkiler dolu', (n) => {
+    const { room, members } = startedRoom(n, { squadSize: 11 });
+    const formations = ['4-4-2', '3-5-2', '5-3-2', '4-2-3-1', '3-4-3', '4-1-4-1', '4-3-3', '4-4-2'] as const;
+    members.forEach((m, i) => room.setAuctionFormation(m.id, formations[i]));
+    let now = 0;
+    let guard = 0;
+    while (room.phase === 'AUCTION' && guard++ < 50_000) {
+      room.tick(now);
+      const lot = room.auction?.lot;
+      if (lot && !room.auction!.intermission && !lot.highestBidderId) {
+        const v = room.view().auction!;
+        const bidder = members[guard % n];
+        if (v.maxBids[bidder.id] >= v.nextMinimum) room.bid(bidder.id, lot.lotNo, v.nextMinimum, now);
+      }
+      now += 3000;
+    }
+    expect(room.phase).toBe('LEAGUE');
+    members.forEach((m, i) => {
+      const squad = room.squadPlayers(m.id);
+      expect(squad).toHaveLength(11);
+      expect(totalMissing(formations[i], squad.map((p) => p.position))).toBe(0);
+      expect(room.setups[m.id].formation).toBe(formations[i]);
+      expect(validateSetup(room.setups[m.id], squad)).toBeTruthy();
+    });
   });
 });

@@ -4,11 +4,12 @@ import { useEffect, useState } from 'react';
 import { emit } from '@/lib/socket';
 import { useLive } from '@/lib/live';
 import type { RoomView } from '@/shared/types';
+import type { Player } from '@/shared/football';
 import type { StoredReport } from '@/shared/live';
 import { MatchScreen } from './MatchScreen';
 import { MatchReportView } from './MatchReportView';
 
-export function MatchCenter({ room, meId }: { room: RoomView; meId: string }) {
+export function MatchCenter({ room, meId, players }: { room: RoomView; meId: string; players?: Map<string, Player> }) {
   const liveFixtures = room.fixtures.filter((f) => f.status === 'LIVE');
   const { matches, privates } = useLive(room.phase === 'LEAGUE' || room.phase === 'SEASON_END');
   const [watch, setWatch] = useState<string | null>(null);
@@ -73,7 +74,7 @@ export function MatchCenter({ room, meId }: { room: RoomView; meId: string }) {
       )}
 
       {entry && !entry.view.finished && liveFixtures.some((f) => f.id === current) && (
-        <MatchScreen entry={entry} priv={privates[entry.view.fixtureId] ?? null} meId={meId} />
+        <MatchScreen entry={entry} priv={privates[entry.view.fixtureId] ?? null} meId={meId} players={players} />
       )}
       {liveFixtures.length > 0 && !entry && <p className="text-white/60">Maça bağlanılıyor…</p>}
 

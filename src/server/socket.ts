@@ -13,6 +13,7 @@ import {
   cancelOfferSchema,
   windowSchema,
   passSchema,
+  auctionFormationSchema,
   setupSchema,
   createRoomSchema,
   joinRoomSchema,
@@ -256,6 +257,12 @@ export function registerSocketHandlers(io: Server, rooms: RoomManager) {
       broadcast(room);
     });
 
+    on('lobby:addBot', null, () => {
+      const { room, memberId } = current();
+      room.addBot(memberId);
+      broadcast(room);
+    });
+
     on('lobby:kick', kickSchema, ({ memberId: target }) => {
       const { room, memberId } = current();
       room.kick(memberId, target);
@@ -308,6 +315,12 @@ export function registerSocketHandlers(io: Server, rooms: RoomManager) {
       room.pass(memberId, lotNo);
       if (!room.tick()) io.to(room.id).emit('room:state', room.view());
       else broadcast(room);
+    });
+
+    on('auction:formation', auctionFormationSchema, ({ formation }) => {
+      const { room, memberId } = current();
+      room.setAuctionFormation(memberId, formation);
+      io.to(room.id).emit('room:state', room.view());
     });
 
     /** Futbolcu havuzu büyük ve sabit olduğu için her durum mesajında değil, bir kez istenir */

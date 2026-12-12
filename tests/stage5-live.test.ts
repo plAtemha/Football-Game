@@ -266,8 +266,11 @@ describe('AŞAMA 5: canlı maç, gerçek bağlantılarla', () => {
     expect(ticksB.length).toBeGreaterThan(2);
     expect(ticksA.at(-1)!.view.clock).toBeGreaterThan(0);
     expect(ticksA.at(-1)!.view.score).toEqual(ticksB.at(-1)!.view.score); // herkes aynı maçı görür
-    expect(privB.at(-1)!.side).toBe(1);
-    expect(privA.at(-1)!.side).toBe(0);
+    // Ev sahibi / deplasman fikstür kurasıyla belirlenir
+    const fx = room.fixtures.find((f: { status: string }) => f.status === 'LIVE')!;
+    const sideOf = (id: string) => (fx.homeId === id ? 0 : 1);
+    expect(privA.at(-1)!.side).toBe(sideOf(me[0]));
+    expect(privB.at(-1)!.side).toBe(sideOf(me[1]));
 
     const fid = ticksA[0].view.fixtureId;
     // Deplasman direktörü pres seviyesini artırır
@@ -275,7 +278,7 @@ describe('AŞAMA 5: canlı maç, gerçek bağlantılarla', () => {
     await new Promise((r) => setTimeout(r, 600));
     expect(privB.at(-1)!.tactics.pressing).toBe(2);
     expect(privA.at(-1)!.tactics.pressing).toBe(0); // rakibin taktiği ona gönderilmedi
-    expect(ticksA.flatMap((t) => t.events).some((e) => e.type === 'TACTIC' && e.side === 1)).toBe(true);
+    expect(ticksA.flatMap((t) => t.events).some((e) => e.type === 'TACTIC' && e.side === sideOf(me[1]))).toBe(true);
     // Başkasının takımına müdahale edemez; geçersiz veri reddedilir
     const bad = await call(b, 'match:tactics', { fixtureId: fid, tactics: { ...privB.at(-1)!.tactics, pressing: 9 } });
     expect(bad.ok).toBe(false);

@@ -101,11 +101,12 @@ export function Lobby({ room, meId }: { room: RoomView; meId: string }) {
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold">
                       {m.teamName} {m.isHost && <span title="Lig yöneticisi">👑</span>}
+                      {m.isBot && <span className="ml-1 rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-white/60">🤖 BİLGİSAYAR</span>}
                     </p>
                     <p className="truncate text-xs text-white/50">
                       {m.name}
                       {m.id === meId && ' (sen)'}
-                      {!m.connected && ' · bağlantı koptu'}
+                      {!m.connected && !m.isBot && ' · bağlantı koptu'}
                     </p>
                   </div>
                   <span
@@ -128,6 +129,11 @@ export function Lobby({ room, meId }: { room: RoomView; meId: string }) {
               ))}
             </AnimatePresence>
           </ul>
+          {isHost && room.members.length < room.settings.maxPlayers && (
+            <button className="btn-ghost mt-3 w-full !py-2 text-sm" onClick={() => run('lobby:addBot', null)}>
+              🤖 Bilgisayar rakip ekle
+            </button>
+          )}
         </section>
 
         <SettingsPanel settings={room.settings} editable={isHost} onChange={(patch) => run('lobby:settings', patch)} />
@@ -206,7 +212,7 @@ function SettingsPanel({
         {num('auctionSeconds', 'Açık artırma süresi', opts([10, 15, 20, 30, 45], (v) => `${v} saniye`))}
         {num('minIncrement', 'Minimum teklif artışı', opts([250_000, 500_000, MILLION, 2 * MILLION], formatMoney))}
         {num('matchMinutes', 'Maç süresi', opts([4, 5, 6, 7, 8, 10], (v) => `${v} dakika`))}
-        {num('squadSize', 'Kadro büyüklüğü', opts([16, 18, 20, 22], (v) => `${v} oyuncu`))}
+        {num('squadSize', 'Kadro büyüklüğü', opts([11, 14, 16, 18, 20, 22], (v) => (v === 11 ? '11 oyuncu (sadece ilk 11)' : `${v} oyuncu (11 + ${v - 11} yedek)`)))}
         <Row label="Futbolcu havuzu">
           <select
             disabled={!editable}

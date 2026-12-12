@@ -45,6 +45,8 @@ export interface EnginePlayer {
   onPitch: boolean;
   sentOff: boolean;
   enteredAt: number | null;
+  /** Maçta sakatlandı mı (sakat oyuncu değiştirilemezse düşük verimle oynar) */
+  injured?: boolean;
   leftAt: number | null;
   stats: PlayerMatchStats;
 }
@@ -113,7 +115,9 @@ export type EventType =
   | 'PENALTY_MISS'
   | 'SUB'
   | 'TACTIC'
-  | 'DECISION';
+  | 'DECISION'
+  | 'WOODWORK'
+  | 'INJURY';
 
 export interface MatchEvent {
   clock: number; // saniye

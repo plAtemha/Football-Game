@@ -54,3 +54,10 @@ body {
   font-family: var(--font-display);
   @apply font-bold uppercase tracking-wide;
 }
+
+@keyframes fadeout {
+  0% { opacity: 0; }
+  8% { opacity: 1; }
+  75% { opacity: 1; }
+  100% { opacity: 0; }
+}

@@ -1,7 +1,8 @@
 // Kurgusal futbolcu havuzu üreticisi. Her oda kendi tohumundan (seed) kendi havuzunu üretir.
 // Reytingler ve özellikler sabittir: sezon boyunca hiç değişmez (gelişim yok).
 import { createRng, type Rng } from '@/engine/rng';
-import { computeOverall, type Attributes, type Player, type Position } from '@/shared/football';
+import { computeOverall, POSITION_GROUP, type Attributes, type Player, type Position } from '@/shared/football';
+import { maxGroupNeeds } from '@/shared/squad-rules';
 import type { PlayerPool } from '@/shared/types';
 
 const FIRST: Record<string, string[]> = {
@@ -101,7 +102,17 @@ export function generatePool(seed: number, teams: number, squadSize: number, poo
   const sd = pool === 'yildizlar' ? 5 : 7;
   const used = new Set<string>();
   const players: Player[] = [];
-  const counts = POSITION_SHARE.map(([pos, share]) => [pos, Math.max(Math.round(total * share), pos === 'GK' ? teams * 2 : 0)] as const);
+  const counts = POSITION_SHARE.map(([pos, share]) => [pos, Math.max(Math.round(total * share), pos === 'GK' ? teams * 2 : 0)] as [Position, number]);
+  // Her takım hangi dizilişi seçerse seçsin her mevki grubunu doldurabilsin: grup başına en az takım × (en çok ihtiyaç + 1)
+  const need = maxGroupNeeds();
+  for (const g of ['DEF', 'MID', 'FWD'] as const) {
+    const have = counts.filter(([pos]) => POSITION_GROUP[pos] === g).reduce((sum, [, c]) => sum + c, 0);
+    const min = teams * (need[g] + 1);
+    if (have < min) {
+      const main = counts.find(([pos]) => pos === (g === 'DEF' ? 'CB' : g === 'MID' ? 'CM' : 'ST'))!;
+      main[1] += min - have;
+    }
+  }
   let n = 0;
   for (const [pos, count] of counts) {
     for (let i = 0; i < count; i++) {

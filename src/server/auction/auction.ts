@@ -1,7 +1,8 @@
 // Açık artırma motoru. Zaman dışarıdan verilir (now), böylece testlerde saat kontrol edilebilir.
 // Bütün kurallar burada: teklif sırası, minimum artış, bütçe rezervi, kaleci şartı, son saniye uzatması.
 import { MIN_PRICE, startingPrice } from '@/data/players';
-import type { Player } from '@/shared/football';
+import { FORMATION_SLOTS, POSITION_GROUP, type FormationName, type Player } from '@/shared/football';
+import { canAddPosition, canUseFormation, DEFAULT_AUCTION_FORMATION, GROUP_NAME_TR, GROUPS, missingByGroup } from '@/shared/squad-rules';
 import type { AuctionLot, AuctionResult, Bid } from '@/shared/types';
 import { GameError } from '../rooms/room-error';
 
@@ -14,6 +15,8 @@ export interface AuctionState {
   intermission: { until: number; result: AuctionResult } | null;
   history: AuctionResult[];
   finished: boolean;
+  /** Her takımın açık artırmada hedeflediği diziliş (eksik mevkiler buna göre hesaplanır) */
+  formations?: Record<string, FormationName>;
 }
 
 export interface AuctionContext {
@@ -24,6 +27,7 @@ export interface AuctionContext {
   squadSize: number;
   auctionMs: number;
   minIncrement: number;
+  formations: Record<string, FormationName>;
 }
 
 /** Son saniyelerde teklif gelirse süre en az bu kadar uzar */
@@ -31,7 +35,7 @@ export const ANTI_SNIPE_MS = 5000;
 export const INTERMISSION_MS = 2500;
 
 export function createAuction(queue: string[]): AuctionState {
-  return { queue: [...queue], lot: null, intermission: null, history: [], finished: false };
+  return { queue: [...queue], lot: null, intermission: null, history: [], finished: false, formations: {} };
 }
 
 export const MAX_GOALKEEPERS = 2;
@@ -40,8 +44,38 @@ function goalkeeperCount(ctx: AuctionContext, memberId: string) {
   return ctx.squads[memberId].filter((id) => ctx.players.get(id)?.position === 'GK').length;
 }
 
-function hasGoalkeeper(ctx: AuctionContext, memberId: string) {
-  return ctx.squads[memberId].some((id) => ctx.players.get(id)?.position === 'GK');
+export function formationOf(ctx: AuctionContext, memberId: string): FormationName {
+  return ctx.formations[memberId] ?? DEFAULT_AUCTION_FORMATION;
+}
+
+function positionsOf(ctx: AuctionContext, memberId: string) {
+  return ctx.squads[memberId].map((id) => ctx.players.get(id)!.position);
+}
+
+/** Teklif verilemiyorsa nedeni (kadro kuralları), verilebiliyorsa null */
+export function squadRuleBlock(ctx: AuctionContext, memberId: string, playerId: string): string | null {
+  const p = ctx.players.get(playerId);
+  if (!p) return 'Futbolcu bulunamadı';
+  if (slotsLeft(ctx, memberId) <= 0) return 'Kadron dolu';
+  if (p.position === 'GK' && goalkeeperCount(ctx, memberId) >= MAX_GOALKEEPERS) return `Bir takım en fazla ${MAX_GOALKEEPERS} kaleci alabilir`;
+  const formation = formationOf(ctx, memberId);
+  if (!canAddPosition(formation, positionsOf(ctx, memberId), ctx.squadSize, p.position)) {
+    const miss = missingByGroup(formation, positionsOf(ctx, memberId));
+    const list = GROUPS.filter((g) => miss[g] > 0).map((g) => `${miss[g]} ${GROUP_NAME_TR[g].toLowerCase()}`).join(', ');
+    return `Kalan yerlerin eksik mevkiler için ayrıldı: önce ${list} almalısın (${formation})`;
+  }
+  return null;
+}
+
+/** Açık artırma sırasında hedef dizilişi değiştirir */
+export function setAuctionFormation(state: AuctionState, ctx: AuctionContext, memberId: string, formation: FormationName) {
+  if (state.finished) throw new GameError('Açık artırma bitti');
+  if (!FORMATION_SLOTS[formation]) throw new GameError('Geçersiz diziliş');
+  if (!canUseFormation(formation, positionsOf(ctx, memberId), ctx.squadSize))
+    throw new GameError(`${formation} dizilişine geçemezsin: kadrondaki oyuncularla kalan yerler bu dizilişin mevkilerini dolduramaz`);
+  state.formations ??= {};
+  state.formations[memberId] = formation;
+  ctx.formations[memberId] = formation;
 }
 
 export function slotsLeft(ctx: AuctionContext, memberId: string) {
@@ -57,11 +91,8 @@ export function reserveFor(ctx: AuctionContext, memberId: string) {
 export function maxBid(ctx: AuctionContext, memberId: string, playerId: string): number {
   const left = slotsLeft(ctx, memberId);
   if (left <= 0) return 0;
-  const p = ctx.players.get(playerId);
-  if (!p) return 0;
-  // Son boş yer kaleciye ayrılır; bir takım en fazla 2 kaleci alabilir (herkese kaleci kalsın)
-  if (left === 1 && !hasGoalkeeper(ctx, memberId) && p.position !== 'GK') return 0;
-  if (p.position === 'GK' && goalkeeperCount(ctx, memberId) >= MAX_GOALKEEPERS) return 0;
+  // Dizilişin bütün mevkileri dolabilmeli; bir takım en fazla 2 kaleci alabilir (herkese kaleci kalsın)
+  if (squadRuleBlock(ctx, memberId, playerId)) return 0;
   return Math.max(0, ctx.budgets[memberId] - reserveFor(ctx, memberId));
 }
 
@@ -106,17 +137,17 @@ function openNextLot(state: AuctionState, ctx: AuctionContext, now: number) {
   state.lot = null;
 }
 
-/** Kuyruk bitti ama kadrosu eksik olan varsa: satılmayanlardan en düşük fiyatla otomatik tamamlar */
+/** Kuyruk bitti ama kadrosu eksik olan varsa: satılmayanlardan en düşük fiyatla, önce eksik mevkileri doldurarak tamamlar */
 function autoFill(state: AuctionState, ctx: AuctionContext, unsoldPool: string[]) {
   const pool = unsoldPool
     .map((id) => ctx.players.get(id)!)
     .sort((a, b) => b.overall - a.overall);
   for (const memberId of ctx.memberIds) {
     while (slotsLeft(ctx, memberId) > 0 && pool.length > 0) {
-      const needGk = !hasGoalkeeper(ctx, memberId);
-      const idx = needGk
-        ? pool.findIndex((p) => p.position === 'GK')
-        : pool.findIndex((p) => p.position !== 'GK');
+      const miss = missingByGroup(formationOf(ctx, memberId), positionsOf(ctx, memberId));
+      const wanted = GROUPS.filter((g) => miss[g] > 0);
+      let idx = wanted.length ? pool.findIndex((p) => wanted.includes(POSITION_GROUP[p.position])) : pool.findIndex((p) => p.position !== 'GK');
+      if (idx < 0) idx = pool.findIndex((p) => p.position !== 'GK' || goalkeeperCount(ctx, memberId) === 0);
       if (idx < 0) break;
       const [p] = pool.splice(idx, 1);
       const price = Math.min(MIN_PRICE, ctx.budgets[memberId]);
@@ -191,13 +222,8 @@ export function placeBid(state: AuctionState, ctx: AuctionContext, memberId: str
   const min = nextMinimumBid(state, ctx);
   if (amount < min) throw new GameError(`Teklif en az ${(min / 1e6).toFixed(1)} milyon € olmalı`);
   const max = maxBid(ctx, memberId, lot.playerId);
-  if (slotsLeft(ctx, memberId) <= 0) throw new GameError('Kadron dolu');
-  if (max === 0)
-    throw new GameError(
-      ctx.players.get(lot.playerId)?.position === 'GK'
-        ? 'Bir takım en fazla 2 kaleci alabilir'
-        : 'Son boş yerin bir kaleci için ayrılmalı',
-    );
+  const block = squadRuleBlock(ctx, memberId, lot.playerId);
+  if (block) throw new GameError(block);
   if (amount > max)
     throw new GameError(
       `Bütçen yetersiz. Kadronu tamamlamak için ${(reserveFor(ctx, memberId) / 1e6).toFixed(1)} milyon € ayırman gerekiyor`,

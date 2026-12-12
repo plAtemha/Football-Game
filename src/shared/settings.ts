@@ -10,7 +10,7 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   matchMinutes: 6,
   playerPool: 'standart',
   transfersEnabled: false,
-  squadSize: 18,
+  squadSize: 11,
   fixtureSystem: 'cift',
 };
 
@@ -20,7 +20,7 @@ export const SETTING_LIMITS = {
   auctionSeconds: [8, 90],
   minIncrement: [100_000, 10 * MILLION],
   matchMinutes: [3, 15],
-  squadSize: [14, 25],
+  squadSize: [11, 25],
 } as const;
 
 export const MIN_PLAYERS_TO_START = 2;

@@ -22,6 +22,32 @@ export interface LivePlayer {
   marked: boolean;
 }
 
+/** Maçta oynayan (veya oynamış) her oyuncunun canlı karnesi */
+export interface LiveRosterEntry {
+  id: string;
+  team: 0 | 1;
+  num: number;
+  shortName: string;
+  role: Position;
+  rating: number;
+  minutes: number;
+  goals: number;
+  assists: number;
+  shots: number;
+  shotsOnTarget: number;
+  passes: number;
+  passPct: number;
+  keyPasses: number;
+  dribblesWon: number;
+  tackles: number;
+  saves: number;
+  yellow: number;
+  red: number;
+  injured: boolean;
+  onPitch: boolean;
+  cond: number;
+}
+
 export interface LiveTeamStats {
   possession: number;
   shots: number;
@@ -51,6 +77,8 @@ export interface LiveMatchView {
   score: [number, number];
   ball: { x: number; y: number; side: 0 | 1 };
   players: LivePlayer[];
+  /** Oynayan bütün oyuncuların canlı puanı ve istatistikleri */
+  roster: LiveRosterEntry[];
   stats: [LiveTeamStats, LiveTeamStats];
   /** Gerçek saniye başına oyun saniyesi */
   factor: number;
