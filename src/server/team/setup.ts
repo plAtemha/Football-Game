@@ -15,7 +15,8 @@ export function validateSetup(setup: TeamSetup, squad: Player[]): TeamSetup {
   for (const id of all) if (!own.has(id)) throw new GameError('Kadronda olmayan bir oyuncu seçtin');
   if (all.length !== squad.length) throw new GameError('Kadrodaki her oyuncu ya ilk 11 ya da yedeklerde olmalı');
   if (!squad.some((p) => p.position === 'GK')) throw new GameError('Takımında en az bir kaleci olmalı');
-  if (setup.bench.length < 3) throw new GameError('En az 3 yedek oyuncu gerekli');
+  const minBench = Math.min(3, squad.length - 11);
+  if (setup.bench.length < minBench) throw new GameError(`En az ${minBench} yedek oyuncu gerekli`);
   const xi = new Set(setup.lineup);
   for (const [key, label] of [
     ['captainId', 'Kaptan'],

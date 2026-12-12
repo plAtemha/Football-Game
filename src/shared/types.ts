@@ -1,4 +1,5 @@
 // İstemci ve sunucunun ortak kullandığı tipler.
+import type { FormationName } from './football';
 import type { TeamSetup } from './team';
 
 export type Phase = 'LOBBY' | 'AUCTION' | 'LEAGUE' | 'SEASON_END';
@@ -96,6 +97,8 @@ export interface AuctionView {
   remaining: number;
   total: number;
   finished: boolean;
+  /** Her takımın açık artırmada hedeflediği diziliş */
+  formations: Record<string, FormationName>;
   nextMinimum: number;
   /** Her üyenin şu anki futbolcu için verebileceği en yüksek teklif */
   maxBids: Record<string, number>;

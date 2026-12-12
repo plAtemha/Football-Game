@@ -8,6 +8,9 @@ import { formatMoney, MILLION } from '@/shared/settings';
 import type { Player } from '@/shared/football';
 import type { RoomView } from '@/shared/types';
 import { PlayerCard, PlayerRow } from './PlayerCard';
+import { AuctionLineup } from './AuctionLineup';
+import { canAddPosition, DEFAULT_AUCTION_FORMATION, GROUP_NAME_TR, GROUPS, missingByGroup } from '@/shared/squad-rules';
+import { POSITION_GROUP } from '@/shared/football';
 
 export function AuctionScreen({ room, meId, players }: { room: RoomView; meId: string; players: Map<string, Player> }) {
   const a = room.auction!;
@@ -42,14 +45,12 @@ export function AuctionScreen({ room, meId, players }: { room: RoomView; meId: s
     return [base, base + MILLION, base + 5 * MILLION].filter((v, i, arr) => v <= myMax && arr.indexOf(v) === i);
   }, [a.nextMinimum, myMax]);
 
-  const positionsNeeded = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const e of mySquad) {
-      const p = players.get(e.playerId);
-      if (p) counts[p.position] = (counts[p.position] ?? 0) + 1;
-    }
-    return counts;
-  }, [mySquad, players]);
+  const formation = a.formations?.[meId] ?? DEFAULT_AUCTION_FORMATION;
+  const squadPlayers = useMemo(() => mySquad.map((e) => players.get(e.playerId)).filter((p): p is Player => !!p), [mySquad, players]);
+  const miss = missingByGroup(formation, squadPlayers.map((p) => p.position));
+  const missText = GROUPS.filter((g) => miss[g] > 0).map((g) => `${miss[g]} ${GROUP_NAME_TR[g].toLowerCase()}`).join(', ');
+  const lotFillsGap = player ? miss[POSITION_GROUP[player.position]] > 0 : false;
+  const lotBlocked = player ? !canAddPosition(formation, squadPlayers.map((p) => p.position), room.settings.squadSize, player.position) : false;
 
   return (
     <main className="mx-auto max-w-6xl px-4 pb-10 pt-4 sm:px-6">
@@ -157,6 +158,10 @@ export function AuctionScreen({ room, meId, players }: { room: RoomView; meId: s
               <p className="mt-2 text-center text-xs text-white/40">
                 {myMax > 0 ? `Bu futbolcu için en fazla ${formatMoney(myMax)} verebilirsin` : 'Bu futbolcuya teklif veremezsin'}
               </p>
+              {lotFillsGap && <p className="mt-2 rounded-lg bg-pitch-500/15 px-3 py-2 text-center text-xs font-semibold text-pitch-500">Bu oyuncu ilk 11&apos;indeki eksik bir mevkiyi doldurur</p>}
+              {lotBlocked && mySquad.length < room.settings.squadSize && (
+                <p className="mt-2 rounded-lg bg-red-500/15 px-3 py-2 text-center text-xs text-red-300">Kalan yerlerin eksik mevkiler için ayrıldı. Önce {missText} almalısın.</p>
+              )}
               {error && <p className="mt-2 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">{error}</p>}
 
               {lot.bids.length > 0 && (
@@ -176,6 +181,7 @@ export function AuctionScreen({ room, meId, players }: { room: RoomView; meId: s
         </section>
 
         <section className="space-y-4">
+          <AuctionLineup formation={formation} squad={squadPlayers} squadSize={room.settings.squadSize} />
           <div className="card p-4">
             <h2 className="title mb-2 text-lg">Takımlar</h2>
             <ul className="space-y-1.5 text-sm">
@@ -191,9 +197,7 @@ export function AuctionScreen({ room, meId, players }: { room: RoomView; meId: s
           </div>
           <div className="card p-4">
             <h2 className="title mb-2 text-lg">Kadrom</h2>
-            <p className="mb-2 text-xs text-white/50">
-              {Object.entries(positionsNeeded).map(([k, v]) => `${k} ${v}`).join(' · ') || 'Henüz oyuncun yok'}
-            </p>
+            {mySquad.length === 0 && <p className="mb-2 text-xs text-white/50">Henüz oyuncun yok</p>}
             <div className="max-h-56 space-y-1 overflow-y-auto">
               {mySquad.map((e) => {
                 const p = players.get(e.playerId);

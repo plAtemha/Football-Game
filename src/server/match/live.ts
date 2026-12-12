@@ -1,17 +1,17 @@
 // Canlı maç yürütücüsü: motoru gerçek zamana bağlar, teknik direktör müdahalelerini uygular.
 // Sunucu otoritedir: skor, saat ve konumlar yalnızca burada hesaplanır.
-import { buildReport } from '@/engine/report';
+import { buildReport, playerRating } from '@/engine/report';
 import { buildTeam, keeper, onPitch, positionOf } from '@/engine/model';
 import { applyDecision, createMatch, makeSub, MatchRuleError, setOffsets, setTactics, stepMatch } from '@/engine/simulate';
 import type { MatchState, Side } from '@/engine/types';
-import type { LiveMatchView, LivePlayer, LiveTeamStats, LiveTick, MatchPrivate, StoredReport } from '@/shared/live';
+import type { LiveMatchView, LivePlayer, LiveRosterEntry, LiveTeamStats, LiveTick, MatchPrivate, StoredReport } from '@/shared/live';
 import type { Tactics } from '@/shared/team';
 import { GameError } from '../rooms/room-error';
 import type { Room } from '../rooms/room';
 
 export const BREAK_MS = 20_000;
 const MATCH_TOTAL_SECONDS = 5400;
-export const KEY_EVENTS = new Set(['GOAL', 'YELLOW', 'RED', 'SUB', 'PENALTY', 'PENALTY_MISS', 'HALFTIME', 'FULLTIME', 'KICKOFF', 'DECISION']);
+export const KEY_EVENTS = new Set(['INJURY', 'WOODWORK', 'GOAL', 'YELLOW', 'RED', 'SUB', 'PENALTY', 'PENALTY_MISS', 'HALFTIME', 'FULLTIME', 'KICKOFF', 'DECISION']);
 
 export interface LiveMatch {
   fixtureId: string;
@@ -144,6 +144,38 @@ export function viewOf(room: Room, lm: LiveMatch, now = Date.now()): LiveMatchVi
       });
     }
   });
+  const roster: LiveRosterEntry[] = [];
+  s.teams.forEach((t, i) => {
+    const side = i as 0 | 1;
+    const conceded = s.score[1 - side];
+    for (const p of t.players) {
+      if (p.stats.minutes < 0.5 && !p.onPitch) continue;
+      roster.push({
+        id: p.id,
+        team: side,
+        num: t.players.indexOf(p) + 1,
+        shortName: p.shortName,
+        role: p.role,
+        rating: playerRating(p, t, conceded, s.score[side] > s.score[1 - side], s.score[0] === s.score[1]) || 6,
+        minutes: Math.round(p.stats.minutes),
+        goals: p.stats.goals,
+        assists: p.stats.assists,
+        shots: p.stats.shots,
+        shotsOnTarget: p.stats.shotsOnTarget,
+        passes: p.stats.passes,
+        passPct: Math.round((p.stats.passesCompleted / Math.max(1, p.stats.passes)) * 100),
+        keyPasses: p.stats.keyPasses,
+        dribblesWon: p.stats.dribblesWon,
+        tackles: p.stats.tackles + p.stats.interceptions,
+        saves: p.stats.saves,
+        yellow: p.stats.yellow,
+        red: p.stats.red,
+        injured: !!p.injured,
+        onPitch: p.onPitch,
+        cond: Math.round(p.condition * 100) / 100,
+      });
+    }
+  });
   const total = s.teams[0].stats.possessionSeconds + s.teams[1].stats.possessionSeconds || 1;
   const stat = (i: 0 | 1): LiveTeamStats => {
     const t = s.teams[i];
@@ -176,6 +208,7 @@ export function viewOf(room: Room, lm: LiveMatch, now = Date.now()): LiveMatchVi
     score: [s.score[0], s.score[1]],
     ball: { x: r1(ball.side === 0 ? ball.x : 100 - ball.x), y: r1(ball.side === 0 ? ball.y : 100 - ball.y), side: ball.side },
     players,
+    roster,
     stats: [stat(0), stat(1)],
     factor: factorFor(room),
     serverNow: now,

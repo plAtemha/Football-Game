@@ -206,7 +206,7 @@ function SettingsPanel({
         {num('auctionSeconds', 'Açık artırma süresi', opts([10, 15, 20, 30, 45], (v) => `${v} saniye`))}
         {num('minIncrement', 'Minimum teklif artışı', opts([250_000, 500_000, MILLION, 2 * MILLION], formatMoney))}
         {num('matchMinutes', 'Maç süresi', opts([4, 5, 6, 7, 8, 10], (v) => `${v} dakika`))}
-        {num('squadSize', 'Kadro büyüklüğü', opts([16, 18, 20, 22], (v) => `${v} oyuncu`))}
+        {num('squadSize', 'Kadro büyüklüğü', opts([11, 14, 16, 18, 20, 22], (v) => (v === 11 ? '11 oyuncu (sadece ilk 11)' : `${v} oyuncu (11 + ${v - 11} yedek)`)))}
         <Row label="Futbolcu havuzu">
           <select
             disabled={!editable}
