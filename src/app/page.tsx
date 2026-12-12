@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { emit, loadSession, saveSession } from '@/lib/socket';
 import type { RoomView, SessionInfo } from '@/shared/types';
 
-type Mode = 'menu' | 'create' | 'join';
+type Mode = 'menu' | 'create' | 'join' | 'solo';
 
 export default function Home() {
   const router = useRouter();
@@ -17,6 +17,7 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [lastRoom, setLastRoom] = useState<string | null>(null);
+  const [bots, setBots] = useState(3);
 
   useEffect(() => {
     setName(localStorage.getItem('fm-name') ?? '');
@@ -37,11 +38,19 @@ export default function Home() {
     localStorage.setItem('fm-name', name);
     localStorage.setItem('fm-team', teamName);
     const res =
-      mode === 'create'
+      mode === 'create' || mode === 'solo'
         ? await emit<{ session: SessionInfo; room: RoomView }>('room:create', { name, teamName })
         : await emit<{ session: SessionInfo; room: RoomView }>('room:join', { code, name, teamName });
+    if (!res.ok) {
+      setBusy(false);
+      return setError(res.error);
+    }
+    if (mode === 'solo') {
+      // Tek başına: bilgisayar rakipleri ekle, kısa ve hızlı bir lig için ayarla
+      for (let i = 0; i < bots; i++) await emit('lobby:addBot');
+      await emit('lobby:settings', { squadSize: 11, auctionSeconds: 10 });
+    }
     setBusy(false);
-    if (!res.ok) return setError(res.error);
     saveSession(res.data.session);
     router.push(`/oda/${res.data.session.roomCode}`);
   }
@@ -72,7 +81,10 @@ export default function Home() {
             <button className="btn-ghost w-full py-4 text-lg" onClick={() => setMode('join')}>
               Davet Koduyla Katıl
             </button>
-            <p className="pt-6 text-center text-xs text-white/40">2-8 kişi · Açık artırma · Lig · Canlı maç</p>
+            <button className="btn-ghost w-full border-pitch-500/40 py-4 text-lg" onClick={() => setMode('solo')}>
+              🤖 Tek Başıma Oyna
+            </button>
+            <p className="pt-6 text-center text-xs text-white/40">1-8 kişi · Bilgisayar rakipler · Açık artırma · Lig · Canlı maç</p>
           </motion.div>
         ) : (
           <motion.form
@@ -83,7 +95,18 @@ export default function Home() {
             exit={{ opacity: 0, x: -20 }}
             className="card space-y-4 p-6"
           >
-            <h2 className="title text-2xl">{mode === 'create' ? 'Yeni Oda' : 'Odaya Katıl'}</h2>
+            <h2 className="title text-2xl">{mode === 'create' ? 'Yeni Oda' : mode === 'solo' ? 'Tek Başıma Oyna' : 'Odaya Katıl'}</h2>
+            {mode === 'solo' && (
+              <div>
+                <p className="mb-3 text-sm text-white/60">Bilgisayar rakiplerle bir lig kurulur. Açık artırmada teklif verirler, maçlarda taktik değiştirirler.</p>
+                <label className="label" htmlFor="bots">Bilgisayar rakip sayısı</label>
+                <select id="bots" className="input" value={bots} onChange={(e) => setBots(Number(e.target.value))}>
+                  {[1, 2, 3, 4, 5, 7].map((n) => (
+                    <option key={n} value={n}>{n} rakip ({n + 1} takımlı lig)</option>
+                  ))}
+                </select>
+              </div>
+            )}
             {mode === 'join' && (
               <div>
                 <label className="label" htmlFor="code">Davet kodu</label>
@@ -113,7 +136,7 @@ export default function Home() {
                 Geri
               </button>
               <button type="submit" className="btn-gold flex-[2]" disabled={busy || (mode === 'join' && code.length !== 6)}>
-                {busy ? 'Bekleyin…' : mode === 'create' ? 'Odayı Kur' : 'Katıl'}
+                {busy ? 'Bekleyin…' : mode === 'create' ? 'Odayı Kur' : mode === 'solo' ? 'Ligi Kur' : 'Katıl'}
               </button>
             </div>
           </motion.form>

@@ -7,6 +7,7 @@ import type { MatchState, Side } from '@/engine/types';
 import type { LiveMatchView, LivePlayer, LiveRosterEntry, LiveTeamStats, LiveTick, MatchPrivate, StoredReport } from '@/shared/live';
 import type { Tactics } from '@/shared/team';
 import { GameError } from '../rooms/room-error';
+import { botCoach } from '../bots/bots';
 import type { Room } from '../rooms/room';
 
 export const BREAK_MS = 20_000;
@@ -75,6 +76,7 @@ export function stepLive(room: Room, now = Date.now()): string[] {
       const before = s.clock;
       const half = s.half;
       stepMatch(s);
+      for (const side of [0, 1] as const) if (room.isBot(s.teams[side].memberId)) botCoach(s, side);
       lm.acc -= Math.max(0.5, s.clock - before);
       if (s.half !== half) lm.breakUntil = now + BREAK_MS;
     }

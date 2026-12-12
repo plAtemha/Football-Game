@@ -10,6 +10,7 @@ import { applyOffer, validateOffer, type TransferContext } from '../league/trans
 
 import { buildSeasonSummary, type SeasonSummary } from '@/engine/season';
 import { GameError } from './room-error';
+import { BOT_TEAMS, botAcceptsOffer, botAuctionStep, botFormation } from '../bots/bots';
 import type { LiveMatch } from '../match/live';
 import type { StoredReport } from '@/shared/live';
 import { generatePool } from '@/data/players';
@@ -41,6 +42,8 @@ export interface Member {
   isReady: boolean;
   budget: number;
   joinedAt: number;
+  /** Bilgisayar rakip */
+  isBot?: boolean;
 }
 
 /** Odanın veritabanına yazılan tam durumu (anlık görüntü) */
@@ -197,6 +200,27 @@ export class Room {
     return { member, token };
   }
 
+  /** Yönetici odaya bilgisayar rakip ekler (tek başına oynamak için) */
+  addBot(hostId: string): Member {
+    this.assertHost(hostId);
+    this.assertLobby();
+    const lower = (s: string) => s.toLocaleLowerCase('tr');
+    const free = BOT_TEAMS.find(([n, t]) => !this.members.some((m) => lower(m.name) === lower(n) || lower(m.teamName) === lower(t)));
+    if (!free) throw new GameError('Eklenebilecek bilgisayar rakip kalmadı');
+    const { member } = this.addMember(free[0], free[1]);
+    member.isBot = true;
+    member.isReady = true;
+    return member;
+  }
+
+  botIds(): string[] {
+    return this.members.filter((m) => m.isBot).map((m) => m.id);
+  }
+
+  isBot(memberId: string): boolean {
+    return !!this.members.find((m) => m.id === memberId)?.isBot;
+  }
+
   /** Yeniden bağlanan oyuncunun anahtarını doğrular */
   verifyToken(memberId: string, token: string): Member {
     const m = this.members.find((x) => x.id === memberId);
@@ -229,7 +253,7 @@ export class Room {
     this.settings = next;
     if (budgetChanged) for (const m of this.members) m.budget = next.startingBudget;
     // Ayarlar değişince herkes yeniden onay versin
-    for (const m of this.members) if (!m.isHost) m.isReady = false;
+    for (const m of this.members) if (!m.isHost && !m.isBot) m.isReady = false;
   }
 
   kick(hostId: string, memberId: string) {
@@ -248,7 +272,7 @@ export class Room {
     this.members = this.members.filter((m) => m.id !== memberId);
     this.connections.delete(memberId);
     if (memberId === this.hostId && this.members.length > 0) {
-      const next = this.members[0];
+      const next = this.members.find((m) => !m.isBot) ?? this.members[0];
       next.isHost = true;
       this.hostId = next.id;
     }
@@ -288,6 +312,7 @@ export class Room {
     const rng = createRng(this.poolSeed ^ 0x5eed);
     const order = rng.shuffle(this.players.map((p) => p.id));
     this.auction = createAuction(order);
+    for (const id of this.botIds()) this.auction.formations![id] = botFormation(id, this.poolSeed);
     this.phase = 'AUCTION';
   }
 
@@ -351,7 +376,9 @@ export class Room {
   tick(now = Date.now()): boolean {
     if (this.phase !== 'AUCTION' || !this.auction) return false;
     const ctx = this.auctionContext();
-    const changed = tickAuction(this.auction, ctx, now);
+    const bots = this.botIds();
+    const botMoved = bots.length > 0 && botAuctionStep(this.auction, ctx, bots, now);
+    const changed = tickAuction(this.auction, ctx, now) || botMoved;
     if (changed) ctx.commit();
     if (this.auction.finished) this.finishAuction();
     return changed;
@@ -428,7 +455,7 @@ export class Room {
     this.seasonNumber += 1;
     for (const m of this.members) {
       m.budget = this.settings.startingBudget;
-      m.isReady = false;
+      m.isReady = !!m.isBot;
     }
     this.players = [];
     this.playerIndex = new Map();
@@ -498,6 +525,8 @@ export class Room {
     };
     validateOffer(this.transferContext(), offer);
     this.transfers.push(offer);
+    // Bilgisayar rakip teklifi hemen değerlendirir
+    if (this.isBot(draft.toId)) this.respondOffer(draft.toId, offer.id, botAcceptsOffer(this.playerIndex, draft.offeredPlayerIds, draft.requestedPlayerIds, draft.money), now);
     return offer;
   }
 
@@ -590,8 +619,9 @@ export class Room {
       name: m.name,
       teamName: m.teamName,
       isHost: m.isHost,
-      isReady: m.isHost || m.isReady,
-      connected: this.isConnected(m.id),
+      isReady: m.isHost || m.isReady || !!m.isBot,
+      connected: !!m.isBot || this.isConnected(m.id),
+      isBot: !!m.isBot,
       budget: m.budget,
     }));
     return {

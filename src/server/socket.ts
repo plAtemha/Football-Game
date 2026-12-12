@@ -257,6 +257,12 @@ export function registerSocketHandlers(io: Server, rooms: RoomManager) {
       broadcast(room);
     });
 
+    on('lobby:addBot', null, () => {
+      const { room, memberId } = current();
+      room.addBot(memberId);
+      broadcast(room);
+    });
+
     on('lobby:kick', kickSchema, ({ memberId: target }) => {
       const { room, memberId } = current();
       room.kick(memberId, target);

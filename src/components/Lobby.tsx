@@ -101,11 +101,12 @@ export function Lobby({ room, meId }: { room: RoomView; meId: string }) {
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold">
                       {m.teamName} {m.isHost && <span title="Lig yöneticisi">👑</span>}
+                      {m.isBot && <span className="ml-1 rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-white/60">🤖 BİLGİSAYAR</span>}
                     </p>
                     <p className="truncate text-xs text-white/50">
                       {m.name}
                       {m.id === meId && ' (sen)'}
-                      {!m.connected && ' · bağlantı koptu'}
+                      {!m.connected && !m.isBot && ' · bağlantı koptu'}
                     </p>
                   </div>
                   <span
@@ -128,6 +129,11 @@ export function Lobby({ room, meId }: { room: RoomView; meId: string }) {
               ))}
             </AnimatePresence>
           </ul>
+          {isHost && room.members.length < room.settings.maxPlayers && (
+            <button className="btn-ghost mt-3 w-full !py-2 text-sm" onClick={() => run('lobby:addBot', null)}>
+              🤖 Bilgisayar rakip ekle
+            </button>
+          )}
         </section>
 
         <SettingsPanel settings={room.settings} editable={isHost} onChange={(patch) => run('lobby:settings', patch)} />

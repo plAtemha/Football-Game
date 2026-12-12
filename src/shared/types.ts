@@ -36,6 +36,8 @@ export interface MemberView {
   isReady: boolean;
   connected: boolean;
   budget: number;
+  /** Bilgisayar rakip */
+  isBot?: boolean;
 }
 
 export interface RoomView {
