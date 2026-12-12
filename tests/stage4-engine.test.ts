@@ -561,3 +561,40 @@ describe('Yedeksiz (11 kişilik) kadrolar', () => {
     }
   });
 });
+
+describe('Motor ayrıntıları: sakatlık, direk, gol türü', () => {
+  it('sakatlıklar seyrek ama gerçekçi sıklıkta olur; yedek varsa otomatik değişiklik yapılır', () => {
+    let injuries = 0;
+    let woodwork = 0;
+    let goals = 0;
+    const n = 120;
+    runBatch(n, {}, {}, (m) => {
+      const inj = m.events.filter((e) => e.type === 'INJURY');
+      injuries += inj.length;
+      woodwork += m.events.filter((e) => e.type === 'WOODWORK').length;
+      goals += m.score[0] + m.score[1];
+      for (const e of inj) {
+        const team = m.teams[e.side!];
+        const p = team.players.find((x) => x.id === e.playerId)!;
+        expect(p.injured).toBe(true);
+        const idx = m.events.indexOf(e);
+        const next = m.events[idx + 1];
+        // Değişiklik hakkı ve yedek varsa hemen değişiklik gelir
+        if (next?.type === 'SUB') expect(next.otherId).toBe(p.id);
+        else expect(p.onPitch || p.sentOff).toBe(true);
+      }
+      for (const g of m.events.filter((e) => e.type === 'GOAL')) expect(g.text).toMatch(/gol(ü)?\.|Gol/);
+    });
+    expect(injuries / n).toBeGreaterThan(0.1);
+    expect(injuries / n).toBeLessThan(1.2);
+    expect(woodwork / n).toBeGreaterThan(0.2);
+    expect(goals / n).toBeGreaterThan(1.8);
+    expect(goals / n).toBeLessThan(3.6);
+  });
+
+  it('gol anlatımı skor durumunu söyler', () => {
+    runBatch(30, {}, {}, (m) => {
+      for (const g of m.events.filter((e) => e.type === 'GOAL')) expect(g.text).toMatch(/öne geçti|eşitledi|farkı/);
+    });
+  });
+});

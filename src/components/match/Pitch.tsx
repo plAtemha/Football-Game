@@ -23,9 +23,24 @@ export interface PitchProps {
   showNames?: boolean;
   /** Sahanın ortasında kısa süre gösterilen büyük olay yazısı */
   flash?: { key: string; title: string; sub: string; color: string } | null;
+  /** Topun son konumları (ev sahibi çerçevesi), eskiden yeniye */
+  trail?: { x: number; y: number }[];
+  /** Son şutlar: şut noktasından kaleye çizgi */
+  shots?: PitchShot[];
 }
 
-export function Pitch({ view, priv, mySide, selectedId, onSelect, onMove, showNames = true, flash }: PitchProps) {
+export interface PitchShot {
+  key: string;
+  /** Ev sahibi çerçevesinde şut noktası */
+  x: number;
+  y: number;
+  side: 0 | 1;
+  outcome: 'goal' | 'saved' | 'off' | 'blocked' | 'post';
+  /** 0 (yeni) - 1 (eski) */
+  age: number;
+}
+
+export function Pitch({ view, priv, mySide, selectedId, onSelect, onMove, showNames = true, flash, trail = [], shots = [] }: PitchProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<{ id: string; x: number; y: number } | null>(null);
   const mirror = mySide === 1;
@@ -111,6 +126,37 @@ export function Pitch({ view, priv, mySide, selectedId, onSelect, onMove, showNa
       <g opacity="0.55">
         <line x1="46" y1="64.6" x2="59" y2="64.6" stroke="white" strokeWidth="0.45" markerEnd="url(#arrow)" />
       </g>
+
+      {/* Topun izi */}
+      {trail.length > 1 && (
+        <polyline
+          points={trail.map((p) => { const q = toScreen(p.x, p.y); return `${q.X},${q.Y}`; }).join(' ')}
+          fill="none" stroke="rgba(255,255,255,0.55)" strokeWidth="0.45" strokeDasharray="1.2 0.9" strokeLinecap="round" pointerEvents="none"
+        />
+      )}
+      {trail.slice(0, -1).map((p, i) => {
+        const q = toScreen(p.x, p.y);
+        return <circle key={i} cx={q.X} cy={q.Y} r={0.35 + (0.5 * i) / trail.length} fill="white" opacity={0.15 + (0.5 * i) / trail.length} pointerEvents="none" />;
+      })}
+
+      {/* Son şutlar: şut noktasından kaleye */}
+      {shots.map((s) => {
+        const from = toScreen(s.x, s.y);
+        const gx = s.side === 0 ? 100 : 0;
+        const gy = s.outcome === 'goal' ? 50 : s.outcome === 'off' ? (s.y < 50 ? 38 : 62) : s.outcome === 'post' ? (s.y < 50 ? 44.6 : 55.4) : 50;
+        const tx = s.outcome === 'blocked' ? s.x + (gx - s.x) * 0.25 : s.outcome === 'saved' ? (s.side === 0 ? 97 : 3) : gx;
+        const ty = s.outcome === 'blocked' ? s.y + (gy - s.y) * 0.25 : gy;
+        const to = toScreen(tx, ty);
+        const color = s.outcome === 'goal' ? '#f6c453' : teamColor(s.side, mySide);
+        const op = 1 - 0.7 * s.age;
+        return (
+          <g key={s.key} opacity={op} pointerEvents="none">
+            <line x1={from.X} y1={from.Y} x2={to.X} y2={to.Y} stroke={color} strokeWidth={s.outcome === 'goal' ? 0.9 : 0.55} strokeLinecap="round" />
+            <circle cx={from.X} cy={from.Y} r="1" fill={color} stroke="white" strokeWidth="0.25" />
+            <text x={to.X} y={to.Y + 0.9} textAnchor="middle" fontSize="2.6" fill="white">{s.outcome === 'goal' ? '⚽' : s.outcome === 'saved' ? '🧤' : s.outcome === 'blocked' ? '🛡' : s.outcome === 'post' ? '🥅' : '✕'}</text>
+          </g>
+        );
+      })}
 
       {lines.map((l) => (
         <g key={l.id}>

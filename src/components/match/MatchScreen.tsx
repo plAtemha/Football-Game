@@ -9,12 +9,13 @@ import { POSITION_NAME_TR, POSITION_TR, type Player } from '@/shared/football';
 import type { MatchEvent } from '@/engine/types';
 import type { MatchPrivate } from '@/shared/live';
 import type { Tactics } from '@/shared/team';
-import { condColor, Pitch } from './Pitch';
+import { condColor, Pitch, type PitchShot } from './Pitch';
+import { Momentum, PlayersPanel, ShotMap, shotSpots } from './MatchExtras';
 import { FLASH_TYPES, ICON, isShot, KEY_TYPES, teamColor, TYPE_TR, zoneText } from './match-text';
 
 const NEUTRAL = new Set(['KICKOFF', 'HALFTIME', 'FULLTIME']);
 
-type Panel = 'onemli' | 'anlatim' | 'istatistik' | 'taktik' | 'degisiklik';
+type Panel = 'onemli' | 'anlatim' | 'oyuncular' | 'istatistik' | 'taktik' | 'degisiklik';
 
 interface Props {
   entry: LiveEntry;
@@ -52,11 +53,24 @@ export function MatchScreen({ entry, priv, meId, players }: Props) {
     for (let i = events.length - 1; i >= 0; i--) if (FLASH_TYPES.has(events[i].type)) return { e: events[i], i };
     return null;
   }, [events]);
+  // Topun izi: son konumlar
+  const trailRef = useRef<{ x: number; y: number; t: number }[]>([]);
+  const lastBall = trailRef.current.at(-1);
+  if (!lastBall || lastBall.x !== view.ball.x || lastBall.y !== view.ball.y) {
+    if (lastBall && view.clock < lastBall.t) trailRef.current = [];
+    trailRef.current = [...trailRef.current, { x: view.ball.x, y: view.ball.y, t: view.clock }].slice(-7);
+  }
+  const trail = view.finished ? [] : trailRef.current.filter((p) => view.clock - p.t < 45);
+  const spots = useMemo(() => shotSpots(events), [events]);
+  const recentShots: PitchShot[] = spots
+    .filter((s) => view.clock - s.clock >= 0 && view.clock - s.clock < 75)
+    .map((s) => ({ ...s, age: (view.clock - s.clock) / 75 }));
   const flash = lastBig && view.clock - lastBig.e.clock < 150 ? flashOf(lastBig.e, lastBig.i, teamName, nameOf, mySide) : null;
 
   const tabs: [Panel, string][] = [
     ['onemli', 'Önemli anlar'],
     ['anlatim', 'Tüm anlatım'],
+    ['oyuncular', 'Oyuncular'],
     ['istatistik', 'İstatistik'],
     ...(mySide !== null && priv
       ? ([
@@ -78,9 +92,10 @@ export function MatchScreen({ entry, priv, meId, players }: Props) {
       {err && <p className="rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">{err}</p>}
 
       <NowBar entry={entry} mySide={mySide} teamName={teamName} breakLeft={breakLeft} />
+      <Momentum events={events} clock={view.clock} mySide={mySide} homeName={view.homeName} awayName={view.awayName} />
 
-      <div className="grid gap-3 xl:grid-cols-[1.45fr_1fr]">
-        <div className="space-y-2">
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-[1.45fr_1fr]">
+        <div className="min-w-0 space-y-2">
           <Legend view={view} mySide={mySide} showNames={showNames} onToggleNames={() => setShowNames((v) => !v)} />
           <Pitch
             view={view}
@@ -90,12 +105,14 @@ export function MatchScreen({ entry, priv, meId, players }: Props) {
             onSelect={setSelected}
             showNames={showNames}
             flash={flash}
+            trail={trail}
+            shots={recentShots}
             onMove={(id, dx, dy) => priv && send('match:offsets', { fixtureId: view.fixtureId, offsets: { ...priv.offsets, [id]: { dx, dy } } })}
           />
           <SelectedInfo entry={entry} selected={selected} mySide={mySide} priv={priv} onMark={(markerId, targetId) => priv && send('match:tactics', { fixtureId: view.fixtureId, tactics: { ...priv.tactics, marking: markerId ? { markerId, targetId } : null } })} />
         </div>
 
-        <div>
+        <div className="min-w-0">
           <div className="mb-2 flex gap-1 overflow-x-auto rounded-xl bg-night-900 p-1 text-xs font-semibold">
             {tabs.map(([id, text]) => (
               <button key={id} onClick={() => setPanel(id)} className={`shrink-0 grow rounded-lg px-2.5 py-2 ${panel === id ? 'bg-gold-400 text-night-950' : 'text-white/60 hover:text-white'}`}>
@@ -106,7 +123,13 @@ export function MatchScreen({ entry, priv, meId, players }: Props) {
           <div className="card max-h-[620px] overflow-y-auto p-3">
             {panel === 'onemli' && <Feed events={events} onlyKey mySide={mySide} teamName={teamName} />}
             {panel === 'anlatim' && <Feed events={events} onlyKey={false} mySide={mySide} teamName={teamName} />}
-            {panel === 'istatistik' && <Stats entry={entry} mySide={mySide} />}
+            {panel === 'oyuncular' && <PlayersPanel entry={entry} mySide={mySide} />}
+            {panel === 'istatistik' && (
+              <div className="space-y-4">
+                <ShotMap spots={spots} mySide={mySide} homeName={view.homeName} awayName={view.awayName} />
+                <Stats entry={entry} mySide={mySide} />
+              </div>
+            )}
             {panel === 'taktik' && priv && (
               <TacticsPanel
                 priv={priv}
@@ -166,6 +189,10 @@ function flashOf(e: MatchEvent, i: number, teamName: (s: 0 | 1 | null) => string
       return { key, title: 'DEĞİŞİKLİK', sub: `${team}: ${nameOf(e.otherId)} çıktı, ${who} girdi`, color };
     case 'CORNER':
       return { key, title: 'KORNER', sub: team, color };
+    case 'WOODWORK':
+      return { key, title: 'DİREK!', sub: `${who} · ${team}`, color };
+    case 'INJURY':
+      return { key, title: 'SAKATLIK', sub: `${who} · ${team}`, color: '#ef4444' };
     case 'OFFSIDE':
       return { key, title: 'OFSAYT', sub: `${who} · ${team}`, color };
     case 'HALFTIME':
